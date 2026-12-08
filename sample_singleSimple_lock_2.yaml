@@ -1,0 +1,7 @@
+kind: singleSimple
+lock:
+  key: STORE_ITEM2_LOCK
+  status: false  # Item is unlocked
+  triggers:
+    - type: manual   # Default trigger is manual means that it is manually unlocked/locked via app endpoints
+

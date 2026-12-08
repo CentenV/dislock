@@ -1,0 +1,7 @@
+kind: singleSimple
+lock:
+  key: STORE_ITEM1_LOCK
+  status: true  # Item is locked
+  triggers:
+    - type: cron
+

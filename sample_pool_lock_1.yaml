@@ -1,0 +1,8 @@
+kind: pool
+lock:
+  key: ROLLARCOASTER_A
+  pool:
+    - "1022d5df-a9fa-4707-927e-8cec2014b339"
+    - "bffa65aa-36b9-40cc-ab3b-ece14d1ac6fb"
+    - "de9d131b-6935-4cf7-b34a-c01834d801e8"
+
