@@ -1,0 +1,61 @@
+# Jaeger v2 for docker-compose.yml: the k8s/jaeger.yaml pipeline, with Prometheus at http://prometheus:9090.
+#   traces  → in-memory trace store (UI on :16686) and the span_metrics connector
+#   metrics → the nodes' OTLP metrics plus the span metrics, exposed on :8889 for Prometheus to scrape
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter, span_metrics]
+    metrics:
+      receivers: [otlp, span_metrics]
+      processors: [batch]
+      exporters: [prometheus]
+  telemetry:
+    logs:
+      level: info
+
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 0.0.0.0:13133
+  jaeger_query:
+    storage:
+      traces: memstore
+      metrics: promstore
+  jaeger_storage:
+    backends:
+      memstore:
+        memory:
+          max_traces: 10000   # fewer than on k8s: keeps Jaeger well inside its 256 MB
+    metric_backends:
+      promstore:
+        prometheus:
+          endpoint: http://prometheus:9090
+          normalize_calls: true
+          normalize_duration: true
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+connectors:
+  span_metrics:
+    metrics_flush_interval: 5s
+
+processors:
+  batch: {}
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: memstore
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # Forget a node's series soon after it stops reporting (default 5m), so "who leads" stays accurate.
+    metric_expiration: 15s

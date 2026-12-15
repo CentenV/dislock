@@ -1,0 +1,110 @@
+# dislock without Kubernetes: three Raft members plus Jaeger, Prometheus and Grafana, sized to run in the default
+# 2 GiB Podman/Docker Desktop VM (about 0.8 GB in use).
+#
+#   ./demo-compose.sh up            builds the jar and the image, starts everything, waits for a leader
+#   docker compose up -d --build    the same by hand (run ./mvnw package -DskipTests first: the image copies target/)
+#
+# From the host:
+#   dislock-0 http://localhost:8081    dislock-1 http://localhost:8082    dislock-2 http://localhost:8083
+#   Jaeger    http://localhost:16686   Grafana   http://localhost:3300/d/dislock-raft   Prometheus http://localhost:9090
+#
+# No restart policy on the dislock nodes: a killed node stays down until `./demo-compose.sh revive` (or
+# `docker start dislock-N`), so the demo can show the cluster carrying on with 2 of 3, then the node catching up.
+# Each node keeps its Raft state (term/vote, log, snapshot) in its own named volume; `down -v` wipes it.
+
+name: dislock
+
+x-dislock: &dislock
+  image: localhost/dislock:dev
+  build:
+    context: .
+    dockerfile: src/main/docker/Dockerfile.jvm
+  depends_on: [jaeger]
+  mem_limit: 320m
+  environment: &dislock-env
+    DISLOCK_CLUSTER: dislock-0=http://dislock-0:8080,dislock-1=http://dislock-1:8080,dislock-2=http://dislock-2:8080
+    DISLOCK_RAFT_DATA_DIR: /deployments/data
+    # Guards /raft/votes|entries|snapshot. ./demo-compose.sh up generates it into .env (gitignored).
+    DISLOCK_RAFT_SECRET: ${DISLOCK_RAFT_SECRET:?set it in .env, or run ./demo-compose.sh up}
+    QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318   # OTLP over HTTP, Quarkus 4's default protocol
+    QUARKUS_OTEL_METRIC_EXPORT_INTERVAL: 5s
+    JAVA_MAX_MEM_RATIO: "50"                                 # heap = 50% of mem_limit, leaves room for metaspace
+
+services:
+  dislock-0:
+    <<: *dislock
+    container_name: dislock-0
+    hostname: dislock-0
+    environment:
+      <<: *dislock-env
+      DISLOCK_NODE_ID: dislock-0
+      QUARKUS_OTEL_SERVICE_NAME: dislock-0      # one Jaeger "service" per node: a trace shows which node did what
+    ports: ["127.0.0.1:8081:8080"]
+    volumes: ["data-0:/deployments/data"]
+
+  dislock-1:
+    <<: *dislock
+    container_name: dislock-1
+    hostname: dislock-1
+    environment:
+      <<: *dislock-env
+      DISLOCK_NODE_ID: dislock-1
+      QUARKUS_OTEL_SERVICE_NAME: dislock-1
+    ports: ["127.0.0.1:8082:8080"]
+    volumes: ["data-1:/deployments/data"]
+
+  dislock-2:
+    <<: *dislock
+    container_name: dislock-2
+    hostname: dislock-2
+    environment:
+      <<: *dislock-env
+      DISLOCK_NODE_ID: dislock-2
+      QUARKUS_OTEL_SERVICE_NAME: dislock-2
+    ports: ["127.0.0.1:8083:8080"]
+    volumes: ["data-2:/deployments/data"]
+
+  # Jaeger v2 is the single OTLP endpoint: traces → in-memory store (UI) and span metrics; metrics → :8889 for
+  # Prometheus. Same pipeline as k8s/jaeger.yaml.
+  jaeger:
+    image: docker.io/jaegertracing/jaeger:2.23.0
+    container_name: dislock-jaeger
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    volumes: ["./compose/jaeger.yaml:/etc/jaeger/config.yaml:ro,z"]
+    ports: ["127.0.0.1:16686:16686"]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  prometheus:
+    image: docker.io/prom/prometheus:v3.5.0
+    container_name: dislock-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=1d
+    volumes: ["./compose/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z"]
+    ports: ["127.0.0.1:9090:9090"]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  grafana:
+    image: docker.io/grafana/grafana:12.1.1
+    container_name: dislock-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: dislock
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # the dashboard opens without logging in (read-only)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/dislock.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./compose/grafana/provisioning:/etc/grafana/provisioning:ro,z
+      - ./compose/grafana/dashboards:/var/lib/grafana/dashboards:ro,z
+    ports: ["127.0.0.1:3300:3000"]   # 3300, not 3000: 3000 is often taken by a dev server
+    mem_limit: 256m
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+volumes:
+  data-0:
+  data-1:
+  data-2:

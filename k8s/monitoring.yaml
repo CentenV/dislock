@@ -1,0 +1,16 @@
+# Needs the ServiceMonitor CRD from kube-prometheus-stack: apply after the Helm release is installed.
+# Prometheus scrapes Jaeger's :8889, which carries the nodes' OTLP metrics and the span metrics. honorLabels keeps
+# the job/instance labels the exporter derives from service.name / service.instance.id (i.e. the node).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: jaeger
+  namespace: dislock
+spec:
+  selector:
+    matchLabels:
+      app: jaeger
+  endpoints:
+    - port: metrics
+      interval: 5s
+      honorLabels: true

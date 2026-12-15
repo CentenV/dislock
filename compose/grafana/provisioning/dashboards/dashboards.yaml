@@ -1,0 +1,9 @@
+# Loads compose/grafana/dashboards/dislock.json (demo.sh also loads this file into Kubernetes as a ConfigMap).
+apiVersion: 1
+providers:
+  - name: dislock
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

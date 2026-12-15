@@ -91,9 +91,16 @@ COPY --chown=185 target/quarkus-app/*.jar /deployments/
 COPY --chown=185 target/quarkus-app/app/ /deployments/app/
 COPY --chown=185 target/quarkus-app/quarkus/ /deployments/quarkus/
 
+# Raft state (see dislock.raft.data-dir). Created here so a fresh named volume mounted on it is writable by user 185.
+USER root
+RUN mkdir -p /deployments/data && chown 185 /deployments/data
+VOLUME /deployments/data
+
 EXPOSE 8080
 USER 185
-ENV JAVA_OPTS_APPEND="-Dquarkus.http.host=0.0.0.0 -Djava.util.logging.manager=org.jboss.logmanager.LogManager"
+# Peers are addressed by DNS name and get a new IP when their container/pod is recreated. The JVM caches lookups for 30s
+# (failures for 10s) by default, which would keep a restarted node unreachable, and out of the cluster, that long.
+ENV JAVA_OPTS_APPEND="-Dquarkus.http.host=0.0.0.0 -Djava.util.logging.manager=org.jboss.logmanager.LogManager -Dsun.net.inetaddr.ttl=1 -Dsun.net.inetaddr.negative.ttl=0"
 ENV JAVA_APP_JAR="/deployments/quarkus-run.jar"
 
 ENTRYPOINT [ "/opt/jboss/container/java/run/run-java.sh" ]

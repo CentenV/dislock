@@ -1,0 +1,72 @@
+# Values for prometheus-community/kube-prometheus-stack, trimmed to what the dislock demo uses: Prometheus (stores the
+# Raft/lock metrics and the span metrics behind Jaeger's "Monitor" tab) and Grafana (dashboard + Jaeger data source).
+# Cluster-monitoring parts (node exporter, kube-state-metrics, control-plane scraping, alerting) are off to keep a
+# 2-CPU minikube responsive.
+#
+#   helm install monitoring prometheus-community/kube-prometheus-stack -n monitoring --create-namespace \
+#     -f k8s/kube-prometheus-stack-values.yaml
+
+fullnameOverride: kps
+
+defaultRules:
+  create: false
+alertmanager:
+  enabled: false
+nodeExporter:
+  enabled: false
+kubeStateMetrics:
+  enabled: false
+kubelet:
+  enabled: false
+kubeApiServer:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+coreDns:
+  enabled: false
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30090
+  prometheusSpec:
+    # Pick up ServiceMonitors from every namespace, not only those labelled for this release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    scrapeInterval: 10s
+    evaluationInterval: 10s
+    retention: 3d
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+
+grafana:
+  fullnameOverride: grafana
+  adminPassword: dislock
+  defaultDashboardsEnabled: false
+  service:
+    type: NodePort
+    nodePort: 30300
+  # Dashboards open without logging in (read-only), which saves time on stage.
+  grafana.ini:
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer
+  additionalDataSources:
+    - name: Jaeger
+      uid: jaeger
+      type: jaeger
+      access: proxy
+      url: http://jaeger.dislock.svc:16686
+  sidecar:
+    dashboards:
+      enabled: true
+      searchNamespace: ALL
